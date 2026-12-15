@@ -1,0 +1,170 @@
+--- a/forward_fp32.cu
++++ b/forward_fp32.cu
+@@ -22,6 +22,8 @@
+ #include "cutlass/util/tensor_view_io.h"
+ 
+ #include <torch/extension.h>
++#include <c10/cuda/CUDAGuard.h>
++#include <c10/cuda/CUDAStream.h>
+ 
+ #include <iostream>
+ 
+@@ -170,26 +172,12 @@
+ 
+ };
+ 
+-#define CUTLASS_CHECK(status)                                                 \
+-    {                                                                         \
+-        cutlass::Status error = status;                                       \
+-        if (error != cutlass::Status::kSuccess) {                             \
+-            std::cerr << "Got cutlass error: "                                \
+-                      << cutlassGetStatusString(error) << " at: " << __LINE__ \
+-                      << std::endl;                                           \
+-            exit(EXIT_FAILURE);                                               \
+-        }                                                                     \
+-    }
+-
+-#define CUDA_CHECK(status)                                                    \
+-    {                                                                         \
+-        cudaError_t error = status;                                           \
+-        if (error != cudaSuccess) {                                           \
+-            std::cerr << "Got bad cuda status: " << cudaGetErrorString(error) \
+-                      << " at line: " << __LINE__ << std::endl;               \
+-            exit(EXIT_FAILURE);                                               \
+-        }                                                                     \
+-    }
++#define CUTLASS_CHECK(call)                                                   \
++    do {                                                                       \
++        const auto status = (call);                                            \
++        TORCH_CHECK(status == cutlass::Status::kSuccess,                        \
++                    #call, " failed: ", cutlassGetStatusString(status));       \
++    } while (false)
+ 
+ #define CHECK_CUDA(x) TORCH_CHECK(x.type().is_cuda(), #x " must be a CUDA tensor")
+ #define CHECK_CONTIGUOUS(x) TORCH_CHECK(x.is_contiguous(), #x " must be contiguous")
+@@ -202,6 +190,9 @@
+ {
+     CHECK_INPUT(input);
+     CHECK_INPUT(weight);
++    TORCH_CHECK(input.device() == weight.device(), "input and weight must share a device");
++    const c10::cuda::CUDAGuard device_guard(input.device());
++    const auto stream = c10::cuda::getCurrentCUDAStream(input.get_device()).stream();
+ 
+     auto output = torch::empty_like(input);
+ 
+@@ -248,16 +239,20 @@
+ 
+     size_t workspace_size = conv_op.get_workspace_size(arguments);
+ 
+-    // Allocate workspace memory
+-    cutlass::device_memory::allocation<uint8_t> workspace(workspace_size);
+-
+-    CUTLASS_CHECK(conv_op.initialize(arguments, workspace.get()));
++    // Follow the PyTorch allocator and the stream used by the caller.
++    torch::Tensor workspace;
++    if (workspace_size != 0) {
++        workspace = torch::empty({static_cast<int64_t>(workspace_size)},
++                                 input.options().dtype(torch::kUInt8));
++    }
++    CUTLASS_CHECK(conv_op.initialize(
++        arguments, workspace.defined() ? workspace.data_ptr() : nullptr, stream));
+ 
+     //
+     // Launch initialized CUTLASS kernel
+     //
+ 
+-    CUTLASS_CHECK(conv_op());
++    CUTLASS_CHECK(conv_op(stream));
+ 
+     return output;
+ }
+--- a/forward_fp16.cu
++++ b/forward_fp16.cu
+@@ -7,6 +7,8 @@
+ #include "cutlass/util/command_line.h"
+ 
+ #include <torch/extension.h>
++#include <c10/cuda/CUDAGuard.h>
++#include <c10/cuda/CUDAStream.h>
+ 
+ #include <iostream>
+ 
+@@ -154,26 +156,12 @@
+     }
+ };
+ 
+-#define CUTLASS_CHECK(status)                                                 \
+-    {                                                                         \
+-        cutlass::Status error = status;                                       \
+-        if (error != cutlass::Status::kSuccess) {                             \
+-            std::cerr << "Got cutlass error: "                                \
+-                      << cutlassGetStatusString(error) << " at: " << __LINE__ \
+-                      << std::endl;                                           \
+-            exit(EXIT_FAILURE);                                               \
+-        }                                                                     \
+-    }
+-
+-#define CUDA_CHECK(status)                                                    \
+-    {                                                                         \
+-        cudaError_t error = status;                                           \
+-        if (error != cudaSuccess) {                                           \
+-            std::cerr << "Got bad cuda status: " << cudaGetErrorString(error) \
+-                      << " at line: " << __LINE__ << std::endl;               \
+-            exit(EXIT_FAILURE);                                               \
+-        }                                                                     \
+-    }
++#define CUTLASS_CHECK(call)                                                   \
++    do {                                                                       \
++        const auto status = (call);                                            \
++        TORCH_CHECK(status == cutlass::Status::kSuccess,                        \
++                    #call, " failed: ", cutlassGetStatusString(status));       \
++    } while (false)
+ 
+ #define CHECK_CUDA(x) \
+     TORCH_CHECK(x.type().is_cuda(), #x " must be a CUDA tensor")
+@@ -186,6 +174,9 @@
+ torch::Tensor forward_fp16(torch::Tensor input, torch::Tensor weight) {
+     CHECK_INPUT(input);
+     CHECK_INPUT(weight);
++    TORCH_CHECK(input.device() == weight.device(), "input and weight must share a device");
++    const c10::cuda::CUDAGuard device_guard(input.device());
++    const auto stream = c10::cuda::getCurrentCUDAStream(input.get_device()).stream();
+ 
+     auto output = torch::zeros_like(input);
+ 
+@@ -234,16 +225,20 @@
+ 
+     size_t workspace_size = conv_op.get_workspace_size(arguments);
+ 
+-    // Allocate workspace memory
+-    cutlass::device_memory::allocation<uint8_t> workspace(workspace_size);
+-
+-    CUTLASS_CHECK(conv_op.initialize(arguments, workspace.get()));
++    // Follow the PyTorch allocator and the stream used by the caller.
++    torch::Tensor workspace;
++    if (workspace_size != 0) {
++        workspace = torch::empty({static_cast<int64_t>(workspace_size)},
++                                 input.options().dtype(torch::kUInt8));
++    }
++    CUTLASS_CHECK(conv_op.initialize(
++        arguments, workspace.defined() ? workspace.data_ptr() : nullptr, stream));
+ 
+     //
+     // Launch initialized CUTLASS kernel
+     //
+ 
+-    CUTLASS_CHECK(conv_op());
++    CUTLASS_CHECK(conv_op(stream));
+ 
+     return output;
+ }
+--- a/frontend.cpp
++++ b/frontend.cpp
+@@ -1,6 +1,7 @@
+ #include "frontend.h"
+ 
+ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
++    m.attr("ragc_stream_correct_forward") = pybind11::bool_(true);
+     m.def("forward_fp32", &forward_fp32,
+           "Large DepthWise Conv2d Implicit GEMM forward (fp32)");
+     m.def("backward_data_fp32", &backward_data_fp32,

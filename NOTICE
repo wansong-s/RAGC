@@ -1,0 +1,23 @@
+RAGC: Resolution-Adaptive Global Convolution via Coordinate-Generated Kernels
+
+The classification training pipeline is adapted from the WBMM release
+(https://github.com/wansong-s/WBMM) and the upstream UniRepLKNet codebase
+(Ding et al., CVPR 2024, https://github.com/AILab-CVC/UniRepLKNet).
+Original source headers are retained. See README.md for the UniRepLKNet citation.
+
+The RAGC backbone and operator preserve the authors' trained offset-first
+DSGFE rep5 and rep3 parameter layout.
+The Tiny segmentation integration uses the upstream MMSegmentation UPerNet
+and ADE20K dataset components (https://github.com/open-mmlab/mmsegmentation).
+The Tiny COCO configuration uses the UniRepLKNet 3x Cascade Mask R-CNN
+configuration and upstream MMDetection components
+(https://github.com/open-mmlab/mmdetection).
+Cross-resolution evaluation follows the authors' ragc_mul experiment.
+
+The operator benchmarks retain the measurement logic of the authors'
+RAGC and cascaded 1D experiments. The optional CUDA kernels derive from the
+authors' grouped cuFFT and Fused Triton implementations.
+
+The optional iGEMM forward patch applies to the CUTLASS extension in
+https://github.com/DingXiaoH/RepLKNet-pytorch/blob/main/cutlass.zip.
+The upstream CUTLASS notice is in benchmarks/igemm_cutlass_LICENSE.txt.
