@@ -1,7 +1,7 @@
 # RAGC
 
 **Resolution-Adaptive Global Convolution via Coordinate-Generated Kernels**  
-Wan Song, Yanbin Hao, Wei Zhou, Rui Wang, Jun Yu, Toru Kurihara, Jiajia Xu, Huaijuan Zang, Shu Zhan, and Chengtao Peng. AAAI 2027 (Poster). [OpenReview](https://openreview.net/forum?id=HmjYewi25z)
+Wan Song, Yanbin Hao, Wei Zhou, Rui Wang, Jun Yu, Toru Kurihara, Jiajia Xu, Huaijuan Zang, Shu Zhan, and Chengtao Peng. AAAI 2027 (Poster). [arXiv (extended version)](https://arxiv.org/abs/2612.19907) · [OpenReview](https://openreview.net/forum?id=HmjYewi25z)
 
 RAGC generates full-axis convolution weights from normalized relative coordinates and adds a learned local table. Width and height are mixed sequentially using grouped, residual batched matrix multiplication. The same classification checkpoint can be evaluated across input sizes.
 
